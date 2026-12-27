@@ -1,7 +1,7 @@
 /* FitoPulso · Medir por puntos y Regué (piloto NG-FP-5, datos sintéticos). */
 import * as BLE from "./ble.js";
 import * as REC from "./recorrido.js";
-const VERSION = "copia 2026.12.27-2 (de medir 2026.12.09-2)";
+const VERSION = "copia 2026.12.27-3 (de medir 2026.12.09-2)";
 const Q = new URLSearchParams(location.search);
 const PRUEBA = Q.has("prueba");
 /* Modo terreno (NG-FP-7, transitorio): datos reales SOLO en el teléfono + respaldo en archivo; sin base alojada. Se recuerda en el teléfono. */
@@ -17,11 +17,11 @@ const DEP = [10, 20, 30];
 const pref = (k, d) => { try { const v = localStorage.getItem("fp-copia-recorrido-" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("fp-copia-recorrido-" + k, JSON.stringify(v)); } catch (e) {} };
 $("ver").textContent = VERSION + (PRUEBA ? " · modo prueba" : "");
-if (T) { $("banda").innerHTML = PRUEBA ? 'COPIA DE PRUEBA · predio inventado · <span id="ver"></span>' : 'COPIA DE PRUEBA · aparte del Medir de siempre · <span id="ver"></span>'; $("banda").classList.add("terreno"); $("ver").textContent = VERSION;
+if (T) { $("banda").innerHTML = PRUEBA ? 'COPIA DE PRUEBA · predios inventados · <span id="ver"></span>' : 'COPIA DE PRUEBA · aparte del Medir de siempre · <span id="ver"></span>'; $("banda").classList.add("terreno"); $("ver").textContent = VERSION;
   for (const id of ["bSim", "bRiego", "bResp", "selSec"]) $(id).hidden = id === "bSim" && !PRUEBA; $("titSec").hidden = true; $("ad").hidden = true; }
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
-let ORG = null, ROL = null, SECTOR = pref("sector", null);
+let ORG = null, ROL = null, SECTOR = pref("sector", null);   // lo que dejó la versión de un predio; ahora se recuerda por predio
 let PTS = [], CAL = [], MED = [], RIEGO = null;
 let refGuardada = null, cur = -1, dep = 0, how = "ruta", buf = [], esperarCambio = false, ultima = null, saving = null, undoT = null, inst = null, auto = pref("auto", false);
 
@@ -56,7 +56,7 @@ async function cargar() {
   if (!SECTOR || !sectores.includes(SECTOR)) SECTOR = sectores[0] || "S4";
   RIEGO = await A.ultimoRiego(ORG, SECTOR);
   PTS = PTS.filter((p) => p.sector === SECTOR);
-  if (T) { FICHA = FICHA || (await A.ficha());
+  if (T) { FICHA = await A.ficha(); await pintarPredios();
     $("selSec").innerHTML = SECS.map((x) => `<option value="${esc(x.id)}"${x.id === SECTOR ? " selected" : ""}>Sector ${esc(x.codigo)}</option>`).join("");
     $("sub").textContent = `${FICHA.predio.nombre} · ${PTS.length} punto${PTS.length === 1 ? "" : "s"} fijo${PTS.length === 1 ? "" : "s"}`; }
   else { $("titSec").textContent = "Sector " + SECTOR; $("sub").textContent = `${ORG} · ${PTS.filter((p) => !p.libre).length} puntos fijos`; }
@@ -106,7 +106,7 @@ function pintarTabla() {
 async function pintarSync() {
   if (T) { try { const e = await A.estado(); const per = await A.persistente();
     $("sync").innerHTML = `En este teléfono: ${e.registros} registros · ${e.ultimoRespaldo ? "último respaldo " + esc(new Date(e.ultimoRespaldo).toLocaleString("es-CL", { hourCycle: "h23" })) : "<b>sin respaldo</b>"}${e.sinRespaldo ? ` · <b>${e.sinRespaldo} sin respaldar</b>` : ""} · guardado permanente: ${per ? "sí" : "no concedido"}`;
-    $("respTxt").textContent = `${e.registros} registros en el teléfono; ${e.sinRespaldo} todavía no están en un respaldo.`; } catch (e) {} return; }
+    $("respTxt").textContent = e.predios.filter((p) => p.registros).map((p) => `${p.nombre}: ${p.registros} registros, ${p.sinRespaldo} sin respaldar`).join(" · ") || "Aún no hay registros."; } catch (e) {} return; }
   try { const e = await A.estado(); const t = `${e.conectado ? "Conectado al servidor" : "Sin conexión al servidor"} · ${e.porSubir ? e.porSubir + " por enviar" : "todo enviado"}${e.rechazos?.length ? " · " + e.rechazos.length + " rechazo(s)" : ""}`;
     $("sync").textContent = t; $("sync2").textContent = t; if (ROL === "regador") pintarRegador(); } catch (e) {}
 }
@@ -197,7 +197,7 @@ async function nuevoPuntoTerreno() {
   NGPS = await gps(15000); $("nGps").textContent = NGPS ? `GPS listo: ±${Math.round(NGPS.accuracy)} m (referencia complementaria)` : "Sin GPS: el punto se crea igual, identificado por su etiqueta";
 }
 if (T) {
-  $("selSec").onchange = async () => { SECTOR = $("selSec").value; setPref("sector", SECTOR); cur = -1; await cargar(); };
+  $("selSec").onchange = async () => { SECTOR = $("selSec").value; setPref("sector-" + FICHA.predio.id, SECTOR); cur = -1; await cargar(); };
   $("nOk").onclick = async () => { const codigo = $("nCod").value.trim(); if (!codigo) { $("nGps").textContent = "Escriba la etiqueta"; return; }
     try { const r = await A.crearPunto(ORG, { sector: SECTOR, codigo, ref: $("nRef").value.trim(), nota: $("nNota").value.trim(), lat: NGPS?.latitude ?? null, lon: NGPS?.longitude ?? null, precision_m: NGPS?.accuracy ?? null });
       $("shNuevo").classList.remove("on"); PTS = (await A.puntos(ORG)).filter((p) => p.sector === SECTOR); mostrar(PTS.findIndex((p) => p.id === r.id), "Punto nuevo", "nuevo"); pintarSync(); }
@@ -207,58 +207,90 @@ if (T) {
     await A.guardarRiego(ORG, SECTOR, $("rQuien").value, t); $("shRiego").classList.remove("on"); RIEGO = await A.ultimoRiego(ORG, SECTOR); pintarRiego(); pintarSync(); };
   $("bResp").onclick = () => { $("shResp").classList.toggle("on"); $("verTxt").textContent = ""; pintarSync(); };
   $("bRespOk").onclick = async () => {
-    const p = await A.paquete(VERSION); const txt = JSON.stringify(p, null, 1); const f = FICHA?.predio?.codigo || "predio";
-    const nombre = `fitopocket_${f}_${p.creado_en.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}.json`;
-    const file = new File([txt], nombre, { type: "application/json" }); let ok = false;
-    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: nombre }); ok = true; } } catch (e) { if (e.name === "AbortError") { $("verTxt").textContent = "Respaldo cancelado"; return; } }
-    if (!ok) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = nombre; document.body.append(a); a.click(); a.remove(); }
-    await A.marcarRespaldo(p); window.__ultimoPaquete = txt;
-    $("verTxt").textContent = `Respaldo creado: ${nombre} (${p.resumen.hechos} hechos, ${p.resumen.lugares} lugares). Guárdelo en OneDrive › FitoPulso_respaldos_datos. Después verifíquelo aquí abajo.`; pintarSync(); };
+    /* un archivo por predio: cada paquete lleva solo lo de su predio */
+    const con = (await A.estado()).predios.filter((x) => x.registros); if (!con.length) { $("verTxt").textContent = "Aún no hay nada que respaldar"; return; }
+    const P = []; for (const x of con) { const p = await A.paquete(VERSION, x.id), txt = JSON.stringify(p, null, 1), cod = String(x.codigo || "predio").replace(/[^\w-]/g, ""), igual = con.filter((y) => y.codigo === x.codigo).length > 1 ? "_" + x.id.slice(-6) : "";
+      const nombre = `fitopocket_${cod}${igual}_${p.creado_en.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}.json`; P.push({ p, nombre, file: new File([txt], nombre, { type: "application/json" }) }); }
+    const files = P.map((x) => x.file); let ok = false;
+    try { if (navigator.canShare?.({ files })) { await navigator.share({ files, title: "Respaldo de FitoPocket" }); ok = true; } } catch (e) { if (e.name === "AbortError") { $("verTxt").textContent = "Respaldo cancelado"; return; } }
+    if (!ok) for (const f of files) { const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove(); await new Promise((r) => setTimeout(r, 400)); }
+    for (const x of P) await A.marcarRespaldo(x.p);
+    $("verTxt").textContent = `Respaldo creado, ${P.length === 1 ? "1 archivo" : P.length + " archivos, uno por predio"}: ${P.map((x) => `${x.nombre} (${x.p.resumen.hechos} hechos)`).join("; ")}. Guárdelo en OneDrive › FitoPulso_respaldos_datos. Después verifíquelo aquí abajo.`; pintarSync(); };
   $("bVer").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const v = await A.verificar(await f.text());
-    $("verTxt").innerHTML = v.ok ? `<span class="ok">Respaldo verificado: ${v.registros} registros íntegros${v.faltanDelTelefono ? `; ${v.faltanDelTelefono} registros nuevos del teléfono aún no están en este archivo` : ", idéntico al teléfono"}.</span>`
+    $("verTxt").innerHTML = v.ok ? `<span class="ok">Respaldo de ${esc(v.predio)} verificado: ${v.registros} registros íntegros${v.faltanDelTelefono ? `; ${v.faltanDelTelefono} registros nuevos del teléfono aún no están en este archivo` : ", idéntico a lo del teléfono"}.</span>`
       : `<span class="err">Respaldo con problemas: ${v.alterados.length} alterados, ${v.distintos} distintos al teléfono.</span>`; } catch (err) { $("verTxt").innerHTML = '<span class="err">' + esc(err.message || err) + "</span>"; } e.target.value = ""; };
-  $("tFicha").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const x = await A.cargarFicha(await f.text()); $("tFichaTxt").textContent = `Ficha cargada: ${x.predio.nombre}, ${x.sectores.length} sectores`; }
-    catch (err) { $("tFichaTxt").innerHTML = '<span class="err">' + esc(err.message || err) + "</span>"; } };
-  A.ficha().then((x) => { if (x) $("tFichaTxt").textContent = `Ficha cargada: ${x.predio.nombre}, ${x.sectores.length} sectores`; });
+  const cargadas = async (no = []) => { const F = await A.fichas(); $("tFichaTxt").innerHTML = (F.length ? esc("Cargado: " + nombres(F)) : "") + no.map((x) => `<br><span class="err">${esc(x)}</span>`).join(""); };
+  $("tFicha").onchange = async (e) => { const { no } = await cargarFichas([...e.target.files]); e.target.value = ""; await cargadas(no); }; if (!PRUEBA) cargadas();
   $("tEntrar").onclick = async () => { try { if (!(await A.ficha())) throw new Error("Cargue primero la ficha oficial del predio"); await A.entrar($("tNombre").value); await A.persistente(); await inicio(); }
     catch (err) { $("tMsg").innerHTML = '<span class="err">' + esc(err.message || err) + "</span>"; } };
   $("tRest0").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { const n = await A.restaurar(await f.text()); $("tMsg").innerHTML = `<span class="ok">Recuperados ${n} registros.</span>`; await inicio(); }
     catch (err) { $("tMsg").innerHTML = '<span class="err">' + esc(err.message || err) + "</span>"; } };
 }
-/* ---- medir solo con FitoPocket: enviar el recorrido y la hora, y recuperar las mediciones ---- */
-if (PRUEBA) { // predio inventado, sin archivo: en la prueba del balde no se carga ninguna ficha
-  $("tFichaL").hidden = true; const cuerpo = { formato: "fitopulso_ficha_predio_v1", empresa: { id: "emp_00000000-0000-4000-8000-00000000e0ba", codigo: "PRUEBA", nombre: "Prueba" }, predio: { id: "pred_00000000-0000-4000-8000-0000000000ba", codigo: "PRUEBA", nombre: "Prueba en balde" },
-    sectores: [1, 2].map((n) => ({ id: "sec_00000000-0000-4000-8000-0000000000b" + n, codigo: "B" + n, nombre: "Balde " + n })), fuente: "inventado para la prueba" };
-  if (!(await A.ficha())) await A.cargarFicha(JSON.stringify(cuerpo)); $("bQuitar").hidden = false; $("eN").value = "2"; }
+/* ---- predios: elegir el activo y agregar otros con su ficha oficial ---- */
 const decir = (id, t, mal) => { $(id).innerHTML = mal ? '<span class="err">' + esc(t) + "</span>" : esc(t); };
-let ocupado = false;
+async function pintarPredios() { const F = await A.fichas(); $("selPred").innerHTML = F.map((f) => `<option value="${esc(f.predio.id)}"${f.predio.id === FICHA?.predio.id ? " selected" : ""}>${esc(f.predio.nombre)}</option>`).join(""); $("selPred").disabled = F.length < 2 || ocupado; }
+async function cambiarPredio(pid) {
+  if (saving) { clearTimeout(undoT); saving = null; $("saved").classList.remove("on"); }   // lo guardado ya quedó en su punto; solo se cierra el aviso
+  await A.activar(pid); FICHA = await A.ficha(); ORG = FICHA.empresa.id; SECTOR = pref("sector-" + pid, null); cur = -1; buf = []; ultima = null; esperarCambio = false; refGuardada = null;
+  $("eMsgE").textContent = ""; for (const id of ["shList", "shNota", "shNuevo", "shRiego"]) $(id).classList.remove("on"); await cargar(); if ($("shSolo").classList.contains("on")) await pintarSolo(); }
+async function cargarFichas(archivos) { const si = [], no = []; for (const f of archivos) try { si.push(await A.cargarFicha(await f.text())); } catch (e) { no.push(`${f.name}: ${e.message || e}`); } return { si, no }; }
+const nombres = (F) => F.map((x) => `${x.predio.nombre} (${x.sectores.length} sectores)`).join(", ");
+$("selPred").onchange = () => cambiarPredio($("selPred").value);
+$("bPred").onclick = () => { $("shPred").classList.toggle("on"); $("pMsg").textContent = ""; };
+$("pFicha").onchange = async (e) => { const { si, no } = await cargarFichas([...e.target.files]); e.target.value = ""; if (si.length) await cambiarPredio(si.at(-1).predio.id);
+  $("pMsg").innerHTML = (si.length ? esc("Listo: " + nombres(si)) : "") + no.map((x) => `<br><span class="err">${esc(x)}</span>`).join(""); };
+
+/* ---- medir solo con FitoPocket: enviar los recorridos y la hora, y recuperar las mediciones ---- */
+if (PRUEBA) { // dos predios inventados, sin archivo: en la prueba del balde no se carga ninguna ficha
+  $("tFichaL").hidden = true; $("bPred").hidden = true; const cuerpo = (n, codigo, nombre, letra, s) => ({ formato: "fitopulso_ficha_predio_v1", empresa: { id: "emp_00000000-0000-4000-8000-00000000e0ba", codigo: "PRUEBA", nombre: "Prueba" }, predio: { id: "pred_00000000-0000-4000-8000-0000000000" + n, codigo, nombre },
+    sectores: [1, 2].map((k) => ({ id: `sec_00000000-0000-4000-8000-0000000000${s}${k}`, codigo: letra + k, nombre: `${nombre} ${k}` })), fuente: "inventado para la prueba" });
+  const hay = new Set((await A.fichas()).map((f) => f.predio.id)); for (const f of [cuerpo("ba", "PRUEBA", "Prueba en balde", "B", "b"), cuerpo("ca", "PRUEBA2", "Prueba en maceta", "M", "c")]) if (!hay.has(f.predio.id)) await A.cargarFicha(JSON.stringify(f)); $("bQuitar").hidden = false; $("eN").value = "2"; }
+/* Lo que este teléfono sabe del contenido de FitoPocket (vale con y sin ?prueba): qué predio ocupa cada recorrido y cuántos de los 100 puntos se usaron */
+async function memoriaEquipo() { const m = pref("equipo", null); if (m) return m; const r = { rec: {}, vivos: [], usados: 0 };
+  for (const f of await A.fichas()) { const e = await A.ultimoEnvio(f.predio.id); if (e) { r.rec.medir = { pid: f.predio.id, nombre: f.predio.nombre, en: e.en }; r.vivos = [...(e.usadas || [])]; } }
+  const o = await A.envioOtraBase(); if (o) { r.vivos.push(...(o.usadas || [])); r.rec.medir = r.rec.medir || { pid: o.predio.id, nombre: o.predio.nombre, en: o.en }; }
+  r.usados = r.vivos.length; return r; }
+let ocupado = false, reemplazo = null;
 async function conEquipo(donde, f) { // una sola operación a la vez, con la pantalla encendida; el selector va primero: Chrome exige el toque
-  if (ocupado) return; ocupado = true; let e = null, luz = null; const b = ["bEnviar", "bTraer", "bQuitar"]; for (const x of b) $(x).disabled = true;
+  if (ocupado) return; ocupado = true; let e = null, luz = null; const b = ["bEnviar", "bTraer", "bQuitar", "selPred", "pFicha"]; for (const x of b) $(x).disabled = true;   // el predio no cambia a mitad de un envío
   try { const dev = inst?.dev || (await REC.elegir()); await inst?.listo?.(); try { luz = await navigator.wakeLock?.request("screen"); } catch (x) {}
     e = await REC.abrir(dev, (t) => decir(donde, t)); decir(donde, "Poniendo la hora…"); await e.hora(); await f(e); }
   catch (x) { decir(donde, x.name === "NotFoundError" ? "No se eligió ningún FitoPocket." : x.message || String(x), true); }
-  finally { try { e?.cerrar(!inst); } catch (x) {} try { await luz?.release(); } catch (x) {} ocupado = false; for (const x of b) $(x).disabled = false; }
+  finally { try { e?.cerrar(!inst); } catch (x) {} try { await luz?.release(); } catch (x) {} ocupado = false; for (const x of b) $(x).disabled = false; await pintarPredios(); }
 }
 async function pintarSolo() {
-  const env = await A.ultimoEnvio(), marcados = env ? new Set(env.puntos.map((p) => p.sector)) : new Set(PRUEBA ? SECS.map((s) => s.id) : []);
+  const env = await A.ultimoEnvio(FICHA.predio.id), marcados = env ? new Set(env.puntos.map((p) => p.sector)) : new Set(PRUEBA ? SECS.map((s) => s.id) : []); $("ePred").textContent = FICHA.predio.nombre; reemplazo = null;
   $("eSecs").innerHTML = SECS.map((s) => `<label class="sec"><input type="checkbox" value="${esc(s.id)}"${marcados.has(s.id) ? " checked" : ""}>${esc(s.codigo)}</label>`).join(""); if (env) { $("eN").value = env.n; $("eProto").value = env.proto; } await pintarAvance();
 }
-async function pintarAvance() { const av = await A.avanceRecorrido(); if (!av) { $("eAv").innerHTML = ""; return; } const tot = av.length * 3, hay = av.reduce((a, p) => a + p.prof.filter(Boolean).length, 0);
-  $("eAv").innerHTML = `<p><b>${hay} de ${tot}</b> mediciones del recorrido</p><table><thead><tr><th>Punto</th><th>10 cm</th><th>20 cm</th><th>30 cm</th></tr></thead><tbody>${av.map((p) => `<tr><td><b>${esc(p.codigo)}</b></td>${p.prof.map((n) => `<td>${n ? '<span class="ok">✓' + (n > 1 ? " ×" + n : "") + "</span>" : "falta"}</td>`).join("")}</tr>`).join("")}</tbody></table>`; }
+async function pintarAvance() { let otros = "", propio = "";
+  for (const f of await A.fichas()) { const av = await A.avanceRecorrido(f.predio.id); if (!av) continue; const tot = av.length * 3, hay = av.reduce((a, p) => a + p.prof.filter(Boolean).length, 0);
+    if (f.predio.id !== FICHA.predio.id) { otros += `<p>${esc(f.predio.nombre)}: <b>${hay} de ${tot}</b> mediciones</p>`; continue; }
+    propio = `<p><b>${hay} de ${tot}</b> mediciones del recorrido de ${esc(f.predio.nombre)}</p><table><thead><tr><th>Punto</th><th>10 cm</th><th>20 cm</th><th>30 cm</th></tr></thead><tbody>${av.map((p) => `<tr><td><b>${esc(p.codigo)}</b></td>${p.prof.map((n) => `<td>${n ? '<span class="ok">✓' + (n > 1 ? " ×" + n : "") + "</span>" : "falta"}</td>`).join("")}</tr>`).join("")}</tbody></table>`; }
+  $("eAv").innerHTML = propio + (otros ? `<h3>Otros predios</h3>${otros}` : ""); }
 $("bSolo").onclick = async () => { if ($("shSolo").classList.toggle("on")) await pintarSolo(); };
-$("bEnviar").onclick = () => { const secs = [...document.querySelectorAll("#eSecs input:checked")].map((x) => x.value), n = +$("eN").value, proto = $("eProto").value;
+$("bEnviar").onclick = async () => { const secs = [...document.querySelectorAll("#eSecs input:checked")].map((x) => x.value), n = +$("eN").value, proto = $("eProto").value, pid = FICHA.predio.id;
   if (!secs.length) return decir("eMsgE", "Marque al menos un sector", true);
-  return conEquipo("eMsgE", async (e) => { const f = await A.ficha(), puntos = await A.planificar(secs, n), d = REC.definiciones(f, puntos, proto); decir("eMsgE", "Enviando el recorrido…"); await e.definir(d.texto); const d0 = new Date(); d0.setHours(0, 0, 0, 0);
-    const antes = await A.ultimoEnvio(); await A.guardarEnvio({ en: new Date().toISOString(), en_dia: d0.toISOString(), n, proto, claves: d.claves, usadas: [...new Set([...(antes?.usadas || []), ...d.claves])], puntos });
-    await e.contexto("punto=" + d.primera); await pintarAvance();
-    decir("eMsgE", `Listo: FitoPocket tiene ${puntos.length} puntos y la hora. El primero es ${puntos[0].codigo}. Ya puede guardar el teléfono.`); }); };
+  if (reemplazo === null) { const m = await memoriaEquipo(), R = REC.RECORRIDOS; if (!R.some((r) => !m.rec[r] || m.rec[r].pid === pid)) { const v = R.slice().sort((a, b) => (m.rec[a].en < m.rec[b].en ? -1 : 1))[0]; reemplazo = v;
+    return decir("eMsgE", `FitoPocket guarda 6 recorridos y están ocupados. Toque «Enviar recorrido» otra vez para reemplazar el de ${m.rec[v].nombre}. Las mediciones no se borran.`, true); } }
+  return conEquipo("eMsgE", async (e) => { const m = await memoriaEquipo(), rec = REC.RECORRIDOS.find((r) => m.rec[r]?.pid === pid) || REC.RECORRIDOS.find((r) => !m.rec[r]) || reemplazo; reemplazo = null;
+    const f = await A.paraEquipo(pid), puntos = await A.planificar(secs, n), d = REC.definiciones(f, puntos, proto, rec), nuevos = d.claves.filter((k) => !m.vivos.includes(k));
+    if (m.usados + nuevos.length > REC.MAX_PUNTOS) throw new Error(`FitoPocket admite 100 puntos en total: ya usa ${m.usados} y este recorrido agrega ${nuevos.length}. Elija menos sectores o menos puntos.`);
+    decir("eMsgE", "Enviando el recorrido…"); await e.definir(d.texto, d.secciones); const d0 = new Date(); d0.setHours(0, 0, 0, 0); const en = new Date().toISOString();
+    m.rec[rec] = { pid, nombre: f.predio.nombre, en }; m.vivos.push(...nuevos); m.usados += nuevos.length; setPref("equipo", m);
+    const antes = await A.ultimoEnvio(pid); await A.guardarEnvio(pid, { en, en_dia: d0.toISOString(), n, proto, rec, claves: d.claves, usadas: [...new Set([...(antes?.usadas || []), ...d.claves])], puntos });
+    await e.contexto("punto=" + d.primera); await pintarAvance(); const varios = Object.keys(m.rec).length > 1;
+    decir("eMsgE", `Listo: FitoPocket tiene ${puntos.length} puntos de ${f.predio.nombre} y la hora. El primero es ${puntos[0].codigo}.` + (varios ? ` En FitoPocket, en «Más» y «Punto», toque «Recorrido» hasta ver ${f.predio.nombre} y después «Siguiente». Arriba debe decir ${puntos[0].codigo} ${f.predio.codigo}.` : "") + ` Usa ${m.usados} de 100 puntos.`); }); };
 $("bTraer").onclick = () => conEquipo("eMsgT", async (e) => { await new Promise((r) => setTimeout(r, 1500)); decir("eMsgT", "Recuperando…"); let r, falla = null;
   try { r = await e.traer((l) => A.guardarCrudos(l, REC.leerRegistro), (n, t) => decir("eMsgT", `Recuperando… ${n} de ${t}`)); } catch (x) { falla = x; }
   await incorporar(r); if (falla) throw falla; });
-async function incorporar(r) { const x = await A.incorporarCrudos(REC.leerRegistro); MED = await A.mediciones(ORG, hoy()); await cargar(); await pintarAvance(); const inest = x.nuevas.filter((m) => !m.estable).length, est = x.nuevas.filter((m) => m.hora === "estimada").length;
-  decir("eMsgT", `${x.nuevas.length === 1 ? "Llegó 1 medición nueva" : `Llegaron ${x.nuevas.length} mediciones nuevas`}.` + (inest ? ` ${inest} se guardaron sin esperar «Lectura estable».` : "") + (est ? ` ${est} no tenían hora: quedó una hora estimada.` : "") + (r?.saltados ? ` Aviso: ${r.saltados} registro(s) de FitoPocket no se pudieron leer.` : "") + (x.nuevas.length ? " Ahora toque «Respaldar»." : ""));
-  $("eAj").innerHTML = x.ajenas.length ? `<details><summary>${x.ajenas.length} registros apartados: no son de este recorrido</summary><table><tbody>${x.ajenas.slice(-40).reverse().map((a) => `<tr><td>${esc(a.hora === "estimada" ? "sin hora" : new Date(a.hora_iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" }))}</td><td>${esc([a.predio, a.sector, a.punto].filter(Boolean).join("/") || "sin punto")}</td><td>${a.prof} cm</td><td>${fmt(a.hum_raw / 10, 1)} % · ${fmt(a.ce_raw / 1000, 2)} · ${fmt(a.temp_raw / 10, 1)} °C</td><td>${esc(a.motivo)}</td></tr>`).join("")}</tbody></table></details>` : ""; }
-$("bQuitar").onclick = () => conEquipo("eMsgE", async (e) => { const v = await A.ultimoEnvio(); if (!v?.usadas?.length) return decir("eMsgE", "No hay recorrido de prueba que quitar."); await e.definir(REC.definicionesBorrar(v.usadas)); await A.guardarEnvio({ ...v, usadas: [] }); decir("eMsgE", "Recorrido de prueba quitado de FitoPocket. Las mediciones siguen guardadas en el equipo."); });
+async function incorporar(r) { const x = await A.incorporarCrudos(REC.leerRegistro); MED = await A.mediciones(ORG, hoy()); await cargar(); await pintarAvance(); const N = x.nuevas.length, inest = x.nuevas.filter((m) => !m.estable).length, est = x.nuevas.filter((m) => m.hora === "estimada").length;
+  const por = new Map(); for (const m of x.nuevas) por.set(m.predio_id, { n: (por.get(m.predio_id)?.n || 0) + 1, nombre: m.predio }); const detalle = N ? ": " + [...por.values()].map((p) => `${p.n} de ${p.nombre}`).join(", ") : "";
+  decir("eMsgT", `${N === 1 ? "Llegó 1 medición nueva" : `Llegaron ${N} mediciones nuevas`}${detalle}.` + (inest ? ` ${inest} se guard${inest === 1 ? "ó" : "aron"} sin esperar «Lectura estable».` : "") + (est ? ` ${est} no ten${est === 1 ? "ía" : "ían"} hora: quedó una hora estimada.` : "") + (r?.saltados ? ` Aviso: ${r.saltados} registro(s) de FitoPocket no se pudieron leer.` : "") + (N ? " Ahora toque «Respaldar»." : ""));
+  $("eAj").innerHTML = x.ajenas.length ? `<details><summary>${x.ajenas.length} registros apartados: no son de estos recorridos</summary><table><tbody>${x.ajenas.slice(-40).reverse().map((a) => `<tr><td>${esc(a.hora === "estimada" ? "sin hora" : new Date(a.hora_iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short", hourCycle: "h23" }))}</td><td>${esc([a.predio, a.sector, a.punto].filter(Boolean).join("/") || "sin punto")}</td><td>${a.prof} cm</td><td>${fmt(a.hum_raw / 10, 1)} % · ${fmt(a.ce_raw / 1000, 2)} · ${fmt(a.temp_raw / 10, 1)} °C</td><td>${esc(a.motivo)}</td></tr>`).join("")}</tbody></table></details>` : ""; }
+$("bQuitar").onclick = () => conEquipo("eMsgE", async (e) => { const m = await memoriaEquipo(), pid = FICHA.predio.id, v = await A.ultimoEnvio(pid); if (!v?.usadas?.length) return decir("eMsgE", "No hay recorrido de prueba que quitar.");
+  const rec = REC.RECORRIDOS.find((r) => m.rec[r]?.pid === pid);   // si otro predio ocupó después ese recorrido, no se toca
+  await e.definir(REC.definicionesBorrar(v.usadas, rec), v.usadas.length + (rec ? 1 : 0)); if (rec) delete m.rec[rec]; m.vivos = m.vivos.filter((k) => !v.usadas.includes(k)); setPref("equipo", m);
+  await A.guardarEnvio(pid, { ...v, usadas: [] }); decir("eMsgE", "Recorrido de prueba quitado de FitoPocket. Las mediciones siguen guardadas en el equipo."); });
 
 window.__medir = { estado: () => ({ cur, dep, MED, RIEGO, ROL, auto }), lectura };
 inicio();

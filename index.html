@@ -18,7 +18,7 @@
 <section id="vTerr" hidden><main>
 <h1>Medir en terreno</h1><p class="mut">Los datos quedan solo en este teléfono y se respaldan en un archivo. No se suben a ninguna base.</p>
 <label>Responsable (nombre y apellido)<input id="tNombre" autocomplete="name"></label>
-<label id="tFichaL">Ficha oficial del predio<input id="tFicha" type="file" accept=".json,application/json"></label>
+<label id="tFichaL">Ficha oficial de cada predio (una o varias)<input id="tFicha" type="file" multiple accept=".json,application/json"></label>
 <p class="mut" id="tFichaTxt"></p>
 <button class="pri ancho" id="tEntrar">Empezar</button>
 <p class="mut">¿Cambió de teléfono? <label class="inl">Recuperar un respaldo<input id="tRest0" type="file" accept=".json,application/json"></label></p>
@@ -26,7 +26,7 @@
 </main></section>
 
 <section id="vMed" hidden><main>
-<div class="top"><div><h1 id="titSec">Sector</h1><select id="selSec" hidden aria-label="Sector"></select><small id="sub"></small></div><button id="bMode" title="Cambiar modo de guardado">Auto</button></div>
+<div class="top"><div><select id="selPred" aria-label="Predio"></select><h1 id="titSec">Sector</h1><select id="selSec" hidden aria-label="Sector"></select><small id="sub"></small></div><button id="bMode" title="Cambiar modo de guardado">Auto</button></div>
 <div class="inst" id="inst"><span id="instTxt">FitoPocket sin conectar</span><span class="btns"><button id="bBle" class="pri">Conectar FitoPocket</button><button id="bSim">Sonda simulada</button></span></div>
 <div class="tag" aria-live="polite"><div class="code" id="code">—</div><div class="where" id="where"></div><div class="why" id="why"></div><div class="dep" id="dep"></div></div>
 <div class="riego" id="riego"></div>
@@ -36,8 +36,11 @@
 <button class="pri ancho" id="bSave" hidden>Guardar en este punto</button>
 <div class="saved" id="saved"><span id="savedTxt">Guardado</span><button id="bUndo">Deshacer</button></div>
 <div class="acts"><button id="bList">Otro punto</button><button id="bNota">Nota</button><button id="bNew">Nuevo punto aquí</button><button id="bSacar" hidden>Simular: sacar sonda</button><button id="bRiego" hidden>Anotar riego</button><button id="bResp" hidden>Respaldar</button></div>
+<button class="ancho" id="bPred">Agregar otro predio</button>
+<div class="sheet" id="shPred"><h2>Agregar predios</h2><label>Ficha oficial de cada predio (una o varias)<input id="pFicha" type="file" multiple accept=".json,application/json"></label><p class="msg" id="pMsg" aria-live="polite"></p></div>
 <button class="pri ancho" id="bSolo">Medir solo con FitoPocket</button>
 <div class="sheet" id="shSolo"><h2>1. Antes de medir</h2>
+<p>Recorrido de <b id="ePred"></b></p>
 <p class="mut">El recorrido y la hora pasan a FitoPocket. Después puede guardar el teléfono.</p>
 <div class="secs" id="eSecs"></div>
 <label>Puntos por sector<select id="eN"><option>1</option><option>2</option><option>3</option><option selected>4</option></select></label>
@@ -45,7 +48,7 @@
 <button class="pri ancho" id="bEnviar">Enviar recorrido</button>
 <p class="msg" id="eMsgE" aria-live="polite"></p>
 <h2>2. Al volver</h2>
-<p class="mut">Trae lo guardado en FitoPocket. No lo borra del equipo.</p>
+<p class="mut">Trae lo de todos los predios y deja cada medición en el suyo. No lo borra del equipo.</p>
 <p class="mut">Si FitoPocket se apagó mientras medía, toque «Conectar FitoPocket» para ponerle la hora antes de seguir.</p>
 <button class="pri ancho" id="bTraer">Recuperar mediciones</button>
 <p class="msg" id="eMsgT" aria-live="polite"></p>

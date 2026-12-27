@@ -1,5 +1,5 @@
 /* Service worker de la COPIA DE PRUEBA: abre la app sin señal. El nombre de la caché no empieza con «medir-» porque Medir borra esas. */
-const VERSION = "copia-recorrido-2026.12.27-2";
+const VERSION = "copia-recorrido-2026.12.27-3";
 const ARCHIVOS = ["./", "index.html", "medir.css", "app.js", "ble.js", "recorrido.js", "local/fp-local.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ARCHIVOS.map((u) => new Request(u, { cache: "reload" }))))); });
 self.addEventListener("activate", (e) => { e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith("copia-recorrido-") && k !== VERSION) await caches.delete(k); await self.clients.claim(); })()); });

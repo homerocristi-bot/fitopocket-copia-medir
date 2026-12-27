@@ -21,25 +21,29 @@ export function leerRegistro(b) {
 }
 
 /* ---- texto que entiende FitoPocket. Los códigos admiten 11 bytes; el id, 36 (sin el prefijo pt_) ---- */
-export const RECORRIDO = "medir";
+/* FitoPocket admite 6 recorridos y no libera los lugares borrados: se usan siempre estos 6 nombres, uno por predio, y el más antiguo se reemplaza. */
+export const RECORRIDOS = ["medir", "medir-2", "medir-3", "medir-4", "medir-5", "medir-6"], MAX_PUNTOS = 100;
 const largo = (s) => enc.encode(s).length;
 const limpio = (s) => String(s).replace(/[\r\n]/g, " ").trim();
 const recorta = (s, n) => { let r = limpio(s); while (largo(r) > n) r = [...r].slice(0, -1).join(""); return r; };
-export function definiciones(ficha, puntos, proto) {
+export function definiciones(ficha, puntos, proto, rec) {
   const P = limpio(ficha.predio.codigo); const ok = (x) => x && largo(x) <= 11 && !x.includes("/");
   if (!ok(P)) throw new Error("El código del predio no cabe en FitoPocket: " + P);
   if (!puntos.length) throw new Error("Elija al menos un sector"); if (puntos.length > 40) throw new Error("FitoPocket admite 40 puntos por recorrido y hay " + puntos.length);
-  const vistos = new Set(); let t = "", r = `[recorrido]\nid=${RECORRIDO}\nnombre=${recorta(ficha.predio.nombre, 27)}\n`, primera = null;
+  /* Etiqueta del sector para la pantalla: 11 bytes, sin «/» y única en el predio. La identidad va en el id del punto. */
+  const et = new Map(), ya = new Set(); for (const x of ficha.sectores) { const b = limpio(x.codigo).replace(/\//g, "-") || "S"; let e = recorta(b, 11); for (let k = 2; ya.has(e); k++) e = recorta(b, 11 - String(k).length - 1) + "-" + k; ya.add(e); et.set(x.id, e); }
+  // El nombre del punto lleva el código del predio: la pantalla de FitoPocket muestra siempre en qué predio está. El del recorrido es corto para no tapar «Siguiente».
+  const vistos = new Set(); let t = "", r = `[recorrido]\nid=${rec}\nnombre=${recorta(ficha.predio.nombre, 16)}\n`, primera = null;
   for (const p of puntos) {
-    const s = limpio(p.sector_codigo), c = limpio(p.codigo), k = `${P}/${s}/${c}`, id = p.id.replace(/^pt_/, "");
+    const s = et.get(p.sector), c = limpio(p.codigo), k = `${P}/${s}/${c}`, id = p.id.replace(/^pt_/, "");
     if (!ok(s) || !ok(c)) throw new Error(`La etiqueta ${c} es muy larga o lleva «/»: FitoPocket admite 11 letras`);
     if (largo(id) > 36) throw new Error("Identificador de punto no válido: " + c);
     if (vistos.has(k)) throw new Error("Etiqueta repetida: " + c); vistos.add(k); primera = primera || k;
-    t += `[punto]\npredio=${P}\nsector=${s}\npunto=${c}\nnombre=${c}\nid=${id}\nclase=permanente\nprotocolo=${proto}\n`; r += `parada=${k}\n`;
+    t += `[punto]\npredio=${P}\nsector=${s}\npunto=${c}\nnombre=${recorta(c + " " + P, 27)}\nid=${id}\nclase=permanente\nprotocolo=${proto}\n`; r += `parada=${k}\n`;
   }
-  return { texto: t + r, primera, claves: [...vistos] };
+  return { texto: t + r, secciones: puntos.length + 1, primera, claves: [...vistos] };
 }
-export const definicionesBorrar = (claves) => claves.map((k) => { const [a, b, c] = k.split("/"); return `[punto]\npredio=${a}\nsector=${b}\npunto=${c}\nborrar=1\n`; }).join("") + `[recorrido]\nid=${RECORRIDO}\nborrar=1\n`;
+export const definicionesBorrar = (claves, rec) => claves.map((k) => { const [a, b, c] = k.split("/"); return `[punto]\npredio=${a}\nsector=${b}\npunto=${c}\nborrar=1\n`; }).join("") + (rec ? `[recorrido]\nid=${rec}\nborrar=1\n` : "");
 
 /* ---- enlace ---- */
 export async function elegir() {
@@ -68,13 +72,14 @@ export async function abrir(dev, avisa = () => {}) {
     async info() { const v = await c.info.readValue(); return Object.fromEntries(dec.decode(v).split(";").map((x) => x.split("="))); },
     async hora() { const r = await pedir("hora", String(Math.round(Date.now() / 1000))); if (!r?.startsWith("OK")) throw new Error("FitoPocket no aceptó la hora" + (r ? ": " + r : "")); return r; },
     async contexto(t) { const r = await pedir("ctx", t); if (r !== "OK") throw new Error("FitoPocket no aceptó el primer punto"); },
-    async definir(txt) {
+    async definir(txt, secciones) {
       const b = enc.encode(txt); let r = null;
       for (let intento = 0; intento < 2; intento++) {
         r = await pedir("carga", `INI ${b.length} ${crc32(b).toString(16)}`); if (r !== "LISTO") { if (!intento) { avisa("FitoPocket estaba ocupado; espero 31 segundos…"); await espera(31000); } continue; }
         const fin = respuesta("carga", 40000);
         try { for (let i = 0; i < b.length; i += 180) { await escribir("carga", b.subarray(i, i + 180)); await espera(30); } } catch (e) { fin.cancelar(); throw e; }
-        r = await fin; if (r?.startsWith("OK")) return r;
+        r = await fin; if (r?.startsWith("OK")) { if (secciones && +r.slice(3) !== secciones) throw new Error("FitoPocket recibió solo una parte del recorrido: no le caben más puntos. No salga a medir con él; envíe menos puntos por sector."); return r; }
+        if (/no caben mas puntos/.test(r || "")) throw new Error("A FitoPocket no le caben más puntos (admite 100 en total). El recorrido no cambió.");
         // Si se perdió un trozo, el equipo sigue esperando bytes: se completa con relleno para que rechace la carga y quede libre.
         if (r === null) { const z = respuesta("carga", 12000); let ya = false; z.then(() => (ya = true), () => (ya = true)); for (let i = 0; i < b.length && !ya; i += 180) { await escribir("carga", new Uint8Array(180).fill(10)); await espera(60); } r = await z; }
       }
